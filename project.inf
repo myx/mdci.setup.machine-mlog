@@ -1,13 +1,19 @@
 Name: setup.machine-mlog
 Requires: \
-	cloud.all/setup.feature-victoria-services \
+	standard/setup.machine-freebsd \
+	standard/setup.feature-myx.common \
 
 Provides: \
 	standard/setup.machine-mlog \
 	\
+	image-install:exec-update-before:host/install/common-mlog.0.freebsd.txt \
+	image-install:exec-update-before:host/install/common-mlog.2.nginx.txt \
 	image-install:exec-update-before:host/install/common-mlog-setup.txt \
 	\
+	image-install:context-variable:OS_PACKAGES:insert:nginx \
+	image-install:context-variable:OS_PACKAGES:insert:oauth2-proxy \
 	image-install:context-variable:OS_PACKAGES:insert:victoria-logs \
+	image-install:context-variable:FREEBSD_PKG_LATEST:define:YES \
 	\
 	image-install:context-variable:MLOG_SERVICE_NAME:define:victoria_logs \
 	image-install:context-variable:MLOG_SERVICE_USER:define:victoria-logs \

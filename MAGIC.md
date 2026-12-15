@@ -1,10 +1,10 @@
 # MAGIC.md — setup.feature-mlog
 
-Team-owned notes for the magic-* team on the VictoriaLogs project. The authentication this project depends on is `setup.feature-victoria-services`, and that project's own `MAGIC.md` carries it. The namespace programme is in the `util.repository-mel` namespace-root `MAGIC.md`, which is read before anything else in this tree is trusted.
+Team-owned notes for the magic-* team on the VictoriaLogs log server, which carries its own nginx front and htpasswd gate.
 
 ## Project name
 
-This project is `setup.machine-mlog`. It provides `standard/setup.machine-mlog` and requires `cloud.all/setup.feature-victoria-services`.
+This project is `setup.machine-mlog`. It provides `standard/setup.machine-mlog`, requires only `standard/setup.machine-freebsd` and `standard/setup.feature-myx.common`, and carries its own FreeBSD tuning pass, nginx front with the htpasswd gate, and fluent-bit parsers.
 
 ## Names are ours, values naming the outside world are not
 
@@ -30,8 +30,8 @@ This project is `setup.machine-mlog`. It provides `standard/setup.machine-mlog` 
 
 ## It depends on authentication it does not itself establish
 
-- Both gates read `$remote_user`, and nothing in this project sets it. `setup.feature-victoria-services` does, and this project's `project.inf` requires it by name.
-- A reader tracing a 403 from this service checks that the required project is actually in the host's dependency set before looking anywhere else.
+- Both gates read `$remote_user`. The nginx step of this project sets it through `auth_basic` and `auth_basic_user_file`; nginx populates `$remote_user` only after `auth_basic` has run.
+- A reader tracing a 403 from this service checks first that the `.htpasswd` credential reached the host. Without it the gates never match: the service fails closed and presents as dead, not as unprotected.
 
 ## Log rotation imported from ndm, 2026-09-22
 
@@ -45,3 +45,28 @@ This project is `setup.machine-mlog`. It provides `standard/setup.machine-mlog` 
 ## Old-name residue that is deliberate, not missed
 
 - None. No install body, data file or parameter in this package carries a former name.
+
+## An unquoted here-string was corrupting credentials, and it was not a portability defect
+
+- The `.htpasswd` file is built with a heredoc whose delimiter is deliberately **unquoted**: `done << EOF_HTPASSWD`, never `done << 'EOF_HTPASSWD'`. Unquoted, `$HTPASSWD` expands and its line structure survives; quoted, the literal text `$HTPASSWD` is written to the file and no account is created.
+- A here-string, `done <<< $HTPASSWD`, field-splits an unquoted value. Several `user:password` pairs collapse onto one line, so the `while read -r LINE` loop runs once, only the first user is written, and its password is corrupted. The effect is silent.
+- The deploy transport pipes the generated script to `bash`, so the here-string would run. The `#!/bin/sh` header on these fragments is inert and never selects the interpreter.
+
+## The credential is parameterised, never carried in the tree
+
+- The nginx step resolves `HTPASSWD` through `MLOG_HTPASSWD`, then `NGINX_HTPASSWD`, then `HTPASSWD`. A caller may scope the value per service or per host.
+- No literal credential is present in this project. The value is supplied per host as an `image-install:context-variable`.
+
+## `DOMAIN` has no reader in the nginx step
+
+- `DOMAIN="${NGINX_DOMAIN:-${MLOG_DOMAIN}}"` is kept although no `server_name` directive in that step reads it. `NGINX_DOMAIN` is an operator-facing override, and dropping the assignment would remove that surface silently.
+- The mlog listener names `${MLOG_DOMAIN}` directly and does not honour the override. Whether the override should reach that listener, or the assignment be dropped, is open.
+
+## The fluent-bit parsers this project owns
+
+- `data/fluent-bit-parsers/victoria-parsers.yaml` is the sole definition of `victoria-multiline` and `victoria-parser`. `data/fluent-bit/mlog-logs.yaml` names both: without this file that input set does not load.
+- Nothing in `project.inf` names this directory. `fluent-bit.feature/project.inf` collects it with `image-prepare:sync-source-files:**:data/fluent-bit-parsers:fluent-bit/conf.d/parsers`, whose `**` mask reaches every project.
+
+## No certificate is obtained by this project
+
+- Nothing here fetches, configures or names a certificate source, and no `ssl_certificate` directive is left to fail. The guest serves plaintext on `${MLOG_HTTP_PORT}`. TLS ends at the gateway, which generates certificates from the structure file.

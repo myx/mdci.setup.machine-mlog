@@ -1,0 +1,64 @@
+#!/bin/sh
+
+set -ex
+
+echo "Setting nginx..." >&2
+
+NGINX_ROOT="/usr/local/etc/nginx"
+NGINX_LOCATIONS="${NGINX_ROOT}/locations.conf"
+
+touch "${NGINX_LOCATIONS}"
+
+
+## htpasswd
+HTPASSWD="${MLOG_HTPASSWD:-${NGINX_HTPASSWD:-${HTPASSWD}}}"
+while read -r LINE; do
+	USER=$(echo "$LINE" | cut -d':' -f1)
+	PASS=$(echo "$LINE" | cut -d':' -f2)
+	echo "$USER:$(echo "$PASS" | openssl passwd -apr1 -stdin)"
+done << EOF_HTPASSWD > /usr/local/etc/nginx/.htpasswd.bak
+$HTPASSWD
+EOF_HTPASSWD
+mv -f /usr/local/etc/nginx/.htpasswd.bak /usr/local/etc/nginx/.htpasswd
+##
+
+
+DOMAIN="${NGINX_DOMAIN:-${MLOG_DOMAIN}}"
+
+
+## Nginx
+cat > "/usr/local/etc/nginx/nginx.conf" <<- EOF_NGINX
+	worker_processes			auto;
+	worker_cpu_affinity			auto;
+	worker_shutdown_timeout		10m;
+
+	pcre_jit on;
+
+	events {
+	    worker_connections	32768;
+	    use					kqueue;
+	}
+
+	http {
+	    include						mime.types;
+	    default_type				application/octet-stream;
+
+	    auth_basic					"restricted api";
+	    auth_basic_user_file		/usr/local/etc/nginx/.htpasswd;
+
+
+	    sendfile					on;
+	    tcp_nopush					on;
+	    tcp_nodelay					on;
+	    keepalive_timeout			300s;
+	    keepalive_requests			20000;
+	    proxy_connect_timeout		300s;
+	    proxy_send_timeout			300s;
+	    proxy_read_timeout			600s;
+	    send_timeout				300s;
+
+	    include upstreams.conf;
+	}
+EOF_NGINX
+
+service nginx enable

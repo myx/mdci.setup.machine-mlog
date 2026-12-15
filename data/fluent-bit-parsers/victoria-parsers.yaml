@@ -1,0 +1,19 @@
+multiline_parsers:
+  - name: victoria-multiline
+    type: regex
+    flush_timeout: 1000
+    rules:
+      - state: start_state
+        regex: '^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}\.\d+Z?'
+        next_state: cont_state
+      - state: cont_state
+        regex: '^(?!\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z?)'
+        next_state: cont_state
+
+parsers:
+  - name: victoria-parser
+    format: regex
+    time_key: date
+    time_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+    time_strict: false
+    regex: '^(?<date>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z)\s+(?<level>\S+)\s+(?<component_raw>\S+)\s+(?<message>.*)$'
