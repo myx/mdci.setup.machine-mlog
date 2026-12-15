@@ -1,0 +1,55 @@
+pipeline:
+  inputs:
+    - name: tail
+      tag: logs.mlog
+      path: /var/log/victoria_logs/victoria_logs.log
+      db: /var/tmp/fluent-bit-state/mlog.db
+      inotify_watcher: off
+      storage.type: filesystem
+      path_key: log_filename
+      skip_empty_lines: true
+      skip_long_lines: true
+      read_from_head: true
+      truncate_long_lines: true
+      multiline.parser: victoria-multiline
+      processors:
+        logs:
+          # - name: multiline
+          #   emitter_name: mlog-emitter
+          #   multiline.key_content: log
+          #   multiline.parser: victoria-multiline
+
+          - name: parser
+            parser: victoria-parser
+            key_name: log
+            reserve_data: true
+
+          - name: content_modifier
+            action: extract
+            key: component_raw
+            pattern: ^/wrkdirs/usr/ports/[^/]+/[^/]+/work/Victoria(?:Logs|Metrics)-[^/]+/(?<component>.*)$
+
+          - name: content_modifier
+            action: delete
+            key: component_raw
+
+          - name: content_modifier
+            action: insert
+            key: job
+            value: syslog
+
+          - name: content_modifier
+            action: insert
+            key: facility
+            value: mlog
+
+  filters:
+    - name: modify
+      match: logs.mlog
+      condition: key_does_not_exist level
+      add: level ERROR
+
+    - name: modify
+      match: logs.mlog
+      condition: key_does_not_exist message
+      rename: log message

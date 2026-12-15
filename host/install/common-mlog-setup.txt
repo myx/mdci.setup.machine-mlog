@@ -1,0 +1,179 @@
+#!/bin/sh
+
+set -ex
+
+echo "Setting mlog..." >&2
+
+
+## Nginx
+cat > "/usr/local/etc/nginx/upstreams.conf" <<- EOF_NGINX_UPSTREAMS
+	upstream victoria_logs_backend {
+	    server ${MLOG_LISTEN_ADDRESS};
+	    keepalive 256;
+	}
+
+	server {
+	    listen       ${MLOG_HTTP_PORT} reuseport accept_filter=httpready;
+	    listen  [::]:${MLOG_HTTP_PORT} reuseport accept_filter=httpready;
+	    server_name         ${MLOG_DOMAIN};
+
+	    access_log off;
+	    client_max_body_size 128m;
+
+	    include locations.conf;
+	}
+EOF_NGINX_UPSTREAMS
+
+cat > "/usr/local/etc/nginx/locations.conf" <<- EOF_NGINX_LOCATIONS
+	location /insert/ {
+	    if (\$remote_user !~* ${MLOG_AUTH_INSERT}) {
+	        return 403;
+	    }
+
+	    proxy_pass http://victoria_logs_backend;
+	    proxy_http_version 1.1;
+	    proxy_set_header Connection ""; # for backend keepalive
+
+	    proxy_set_header Host \$host;
+	    proxy_set_header X-Real-IP \$remote_addr;
+	    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+
+	    proxy_buffering on;
+	    proxy_buffer_size 16k;
+	    proxy_buffers 128 64k;
+	    proxy_busy_buffers_size 256k;
+	}
+
+	location / {
+	    if (\$remote_user !~* ${MLOG_AUTH_READ}) {
+	        return 403;
+	    }
+
+	    proxy_pass http://victoria_logs_backend;
+	    proxy_http_version 1.1;
+
+	    proxy_set_header Upgrade \$http_upgrade;
+	    proxy_set_header Connection "upgrade";
+
+	    proxy_set_header Host \$host;
+	    proxy_set_header X-Real-IP \$remote_addr;
+	    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+	}
+EOF_NGINX_LOCATIONS
+
+nginx -t
+service nginx upgrade || service nginx start
+##
+
+
+## mlog
+# --- Variable Definitions ---
+MLOG_STORAGE_DATA_PATH="${MLOG_STORAGE_DATA_PATH:-/srv/mlog}"
+
+# --- Register FreeBSD Service Flags ---
+sysrc ${MLOG_SERVICE_NAME}_args="-envflag.enable=true -storageDataPath=${MLOG_STORAGE_DATA_PATH} -httpListenAddr=${MLOG_LISTEN_ADDRESS}"
+sysrc ${MLOG_SERVICE_NAME}_env_file="/usr/local/etc/victoria-logs.env"
+sysrc ${MLOG_SERVICE_NAME}_enable="YES"
+
+# --- CPU Core Topology Engine ---
+NCPU="$(sysctl -n hw.ncpu)"
+
+# --- ZFS Filesystem Optimization Hook ---
+ZFS_ENABLED="false"
+if [ "$(df -T "${MLOG_STORAGE_DATA_PATH}" | tail -n1 | awk '{ print $2; }')" = "zfs" ]; then
+	ZFS_ENABLED="true"
+fi
+
+# --- Dynamic Free Disk Buffer Safety Loop ---
+TOTAL_KBYTES="$(df -k "${MLOG_STORAGE_DATA_PATH}" | tail -n1 | awk '{print $2}')"
+FIVE_PERCENT_KB="$(( TOTAL_KBYTES / ${MLOG_MIN_FREE_DIVISOR} ))"
+TWO_GB_KB="$(( ${MLOG_MIN_FREE_FLOOR_GB} * 1024 * 1024 ))"
+FIFTY_GB_KB="$(( ${MLOG_MIN_FREE_CAP_GB} * 1024 * 1024 ))"
+if [ "${FIVE_PERCENT_KB}" -lt "${TWO_GB_KB}" ]; then
+	DYNAMIC_STOP_KB="${TWO_GB_KB}"
+elif [ "${FIVE_PERCENT_KB}" -gt "${FIFTY_GB_KB}" ]; then
+	DYNAMIC_STOP_KB="${FIFTY_GB_KB}"
+else
+	DYNAMIC_STOP_KB="${FIVE_PERCENT_KB}"
+fi
+DYNAMIC_STOP_BYTES=$(( DYNAMIC_STOP_KB * 1024 ))
+
+if [ -n "$MLOG_MAX_DISK" ] && [ "$MLOG_MAX_DISK" != "0" ]; then
+	RETENTION_MAXDISK_LINE="retention_maxDiskSpaceUsageBytes=${MLOG_MAX_DISK}"
+else
+	RETENTION_PERCENT="${MLOG_RETENTION_PERCENT}"
+	[ "${TOTAL_KBYTES}" -lt ${MLOG_SMALL_DISK_KBYTES} ] && RETENTION_PERCENT="${MLOG_RETENTION_PERCENT_SMALL}"
+	RETENTION_MAXDISK_LINE="retention_maxDiskUsagePercent=${RETENTION_PERCENT}"
+fi
+
+# --- Compile The Environment Configuration File ---
+cat > /usr/local/etc/victoria-logs.env <<- EOF
+	# --- Memory & Cache Management ---
+	# Allowed percent of system memory VictoriaMetrics caches may occupy
+	# leave some RAM for ZFS ARC & OS & Queries (Default: 60)
+	memory_allowedPercent=${MLOG_MEMORY_PERCENT:-60}
+	# Dedupes longer metadata strings to save RAM (Default: 500)
+	internStringMaxLen=1024
+	# Keeps deduped strings in RAM longer (Default: 6m0s)
+	internStringCacheExpireDuration=15m
+
+	# --- CPU & Parallelism ---
+	# One ingestion slot per CPU core (Default: 8)
+	maxConcurrentInserts=${NCPU:-8}
+	# Uses all cores for scans during queries (Default: 8)
+	defaultParallelReaders=${NCPU:-8}
+	# Concurrent file goroutines (Default: 64)
+	fs_maxConcurrency=64
+
+	# --- ZFS Compatibility (FreeBSD Specifics) ---
+	# Bypasses ZFS ARC lock-contention syscall (Default: false)
+	fs_disableMincore=${ZFS_ENABLED}
+	# Lets ZFS ARC master manage cache eviction (Default: false)
+	filestream_disableFadvise=${ZFS_ENABLED}
+
+	# --- Ingestion Tuning ---
+	# Handles heavy log records (Default: 262144)
+	insert_maxLineSizeBytes=1MiB
+	# Max wait time for ingestion queue (Default: 1m0s)
+	insert_maxQueueDuration=1m
+	# Groups writes to favor ZFS TXG commits (Default: 5s)
+	inmemoryDataFlushInterval=5s
+
+	# --- Search & Resource Protection ---
+	# Limits heavy queries to protect ingestion CPU (Default: 8)
+	search_maxConcurrentRequests=${MLOG_MAX_CONCURRENT_REQUESTS:-8}
+	# The maximum duration for query execution (Default: 30s)
+	search_maxQueryDuration=${MLOG_MAX_QUERY_DURATION:-2m}
+	# Prevents accidental full-drive scans (Default: 0/unlimited)
+	# search_maxQueryTimeRange=${MLOG_MAX_QUERY_TIMERANGE:-4w}
+	# Audit log for unoptimized lookups (Default: 5s)
+	search_logSlowQueryDuration=60s
+
+	# --- Retention & Disk Safety ---
+	# Total log lifespan (Default: 7d)
+	retentionPeriod=${MLOG_RETENTION_PERIOD:-30d}
+	# The maximum disk space usage or allowed disk usage percentage before older per-day partitions are automatically dropped (Default: 0/disabled)
+	${RETENTION_MAXDISK_LINE}
+	# The minimum free disk space after which the storage stops accepting new data: 5% of disk (Cap: 2GB min, 50GB max) (Default: 10000000)
+	storage_minFreeDiskSpaceBytes=${DYNAMIC_STOP_BYTES}
+
+	# --- Operations ---
+	# Log verbosity (Default: "INFO")
+	loggerLevel=INFO
+	# Log new stream creation for debugging (Default: false)
+	logNewStreams=false
+	# Whether to expose TYPE and HELP metadata at the /metrics page
+	metrics_exposeMetadata=true
+EOF
+
+# --- File Security Configurations ---
+chown ${MLOG_SERVICE_USER}:${MLOG_SERVICE_USER} /usr/local/etc/victoria-logs.env
+chmod 600 /usr/local/etc/victoria-logs.env
+
+# --- Initialize Directory Space Structure ---
+mkdir -p ${MLOG_STORAGE_DATA_PATH}
+chown -R ${MLOG_SERVICE_USER}:${MLOG_SERVICE_USER} ${MLOG_STORAGE_DATA_PATH}/
+
+# --- Reload Daemon Runtime State ---
+service ${MLOG_SERVICE_NAME} restart
+##

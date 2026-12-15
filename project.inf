@@ -1,0 +1,32 @@
+Name: setup.machine-mlog
+Requires: \
+	cloud.all/setup.feature-victoria-services \
+
+Provides: \
+	standard/setup.machine-mlog \
+	\
+	image-install:exec-update-before:host/install/common-mlog-setup.txt \
+	\
+	image-install:context-variable:OS_PACKAGES:insert:victoria-logs \
+	\
+	image-install:context-variable:MLOG_SERVICE_NAME:define:victoria_logs \
+	image-install:context-variable:MLOG_SERVICE_USER:define:victoria-logs \
+	\
+	image-install:context-variable:MLOG_LISTEN_ADDRESS:define:127.0.0.1:9428 \
+	image-install:context-variable:MLOG_HTTP_PORT:define:24080 \
+	\
+	image-install:context-variable:MLOG_AUTH_INSERT:define:^fluent-bit \
+	image-install:context-variable:MLOG_AUTH_READ:define:^(grafana|devops.*)$ \
+	\
+	image-install:context-variable:MLOG_MIN_FREE_DIVISOR:define:20 \
+	image-install:context-variable:MLOG_MIN_FREE_FLOOR_GB:define:2 \
+	image-install:context-variable:MLOG_MIN_FREE_CAP_GB:define:50 \
+	\
+	image-install:context-variable:MLOG_RETENTION_PERCENT:define:85 \
+	image-install:context-variable:MLOG_RETENTION_PERCENT_SMALL:define:92 \
+	image-install:context-variable:MLOG_SMALL_DISK_KBYTES:define:524288000 \
+	\
+
+Keywords: \
+	mlog \
+

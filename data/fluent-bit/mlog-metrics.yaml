@@ -1,0 +1,19 @@
+pipeline:
+  inputs:
+    - name: prometheus_scrape
+      tag: metrics.mlog
+      host: 127.0.0.1
+      port: 9428
+      metrics_path: /metrics
+      scrape_interval: 15s
+      threaded: true
+      # processors:
+      #   metrics:
+      #     ## commented because causes `could not append metrics` error
+      #     # - name: labels
+      #     #   insert: job victoria-logs
+
+  filters:
+    - name: modify
+      match: metrics.mlog
+      add: job victoria-logs
