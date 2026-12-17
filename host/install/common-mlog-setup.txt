@@ -24,38 +24,45 @@ cat > "/usr/local/etc/nginx/upstreams.conf" <<- EOF_NGINX_UPSTREAMS
 	}
 EOF_NGINX_UPSTREAMS
 
-## Browsers sign in with Google where a client id is set, shipped logs keep basic auth on /insert/
-MLOG_OAUTH_ENABLED="false"
-[ -z "${MLOG_OAUTH_CLIENT_ID:-}" ] || MLOG_OAUTH_ENABLED="true"
+## Browsers sign in with Google, shipped logs keep basic auth on /insert/
+MLOG_OAUTH_ALLOWED_EMAILS="$( printf '%s' "${MLOG_OAUTH_ALLOWED_EMAILS:-}" | tr ',' ' ' )"
+[ "${MLOG_OAUTH_ALLOWED_EMAILS}" != "TBD" ] || MLOG_OAUTH_ALLOWED_EMAILS=""
+[ "${MLOG_OAUTH_EMAIL_DOMAIN:-}" != "TBD" ] || MLOG_OAUTH_EMAIL_DOMAIN=""
+MLOG_OAUTH_CLIENT_ID="${MLOG_OAUTH_CLIENT_ID:-TBD}"
+MLOG_OAUTH_CLIENT_SECRET="${MLOG_OAUTH_CLIENT_SECRET:-TBD}"
+[ "${MLOG_OAUTH_CLIENT_ID}" != "TBD" ] || echo 'WARNING: MLOG_OAUTH_CLIENT_ID is not set in the instance project: the Google login will fail' >&2
+[ "${MLOG_OAUTH_CLIENT_SECRET}" != "TBD" ] || echo 'WARNING: MLOG_OAUTH_CLIENT_SECRET is not set in the instance project: the Google login will fail' >&2
+[ -n "${MLOG_OAUTH_ALLOWED_EMAILS:-}" ] || [ -n "${MLOG_OAUTH_EMAIL_DOMAIN:-}" ] || echo 'WARNING: MLOG_OAUTH_ALLOWED_EMAILS or MLOG_OAUTH_EMAIL_DOMAIN is not set in the instance project: nobody can sign in' >&2
 
-if [ "${MLOG_OAUTH_ENABLED}" = "true" ]; then
-	[ -n "${MLOG_OAUTH_CLIENT_SECRET:-}" ] && [ -n "${MLOG_OAUTH_COOKIE_SECRET:-}" ] || { echo 'ERROR: MLOG_OAUTH_CLIENT_SECRET and MLOG_OAUTH_COOKIE_SECRET must be set with MLOG_OAUTH_CLIENT_ID' >&2 ; exit 1 ; }
-	[ -n "${MLOG_OAUTH_ALLOWED_EMAILS:-}" ] || [ -n "${MLOG_OAUTH_EMAIL_DOMAIN:-}" ] || { echo 'ERROR: MLOG_OAUTH_ALLOWED_EMAILS or MLOG_OAUTH_EMAIL_DOMAIN must name who may sign in' >&2 ; exit 1 ; }
-
-	MLOG_OAUTH_DOMAINS_LIST="[]"
-	[ -z "${MLOG_OAUTH_EMAIL_DOMAIN:-}" ] || MLOG_OAUTH_DOMAINS_LIST="[\"${MLOG_OAUTH_EMAIL_DOMAIN}\"]"
-	printf '%s\n' ${MLOG_OAUTH_ALLOWED_EMAILS:-} > /usr/local/etc/oauth2-proxy.emails
-
-	cat > /usr/local/etc/oauth2-proxy.cfg <<- EOF_OAUTH_CFG
-		provider = "google"
-		client_id = "${MLOG_OAUTH_CLIENT_ID}"
-		client_secret = "${MLOG_OAUTH_CLIENT_SECRET}"
-		cookie_secret = "${MLOG_OAUTH_COOKIE_SECRET}"
-		cookie_secure = true
-		redirect_url = "https://${MLOG_DOMAIN}/oauth2/callback"
-		http_address = "127.0.0.1:4180"
-		reverse_proxy = true
-		upstreams = ["static://202"]
-		authenticated_emails_file = "/usr/local/etc/oauth2-proxy.emails"
-		email_domains = ${MLOG_OAUTH_DOMAINS_LIST}
-EOF_OAUTH_CFG
-	chown www:www /usr/local/etc/oauth2-proxy.cfg /usr/local/etc/oauth2-proxy.emails
-	chmod 600 /usr/local/etc/oauth2-proxy.cfg
-	chmod 640 /usr/local/etc/oauth2-proxy.emails
-
-	sysrc oauth2_proxy_enable=YES
-	service oauth2_proxy restart
+# the session cookie secret is made on the host once, and kept across deploys
+if [ -z "${MLOG_OAUTH_COOKIE_SECRET:-}" ] && [ -f /usr/local/etc/oauth2-proxy.cfg ]; then
+	MLOG_OAUTH_COOKIE_SECRET="$( sed -n 's/^cookie_secret = "\(.*\)"$/\1/p' /usr/local/etc/oauth2-proxy.cfg )"
 fi
+[ -n "${MLOG_OAUTH_COOKIE_SECRET:-}" ] || MLOG_OAUTH_COOKIE_SECRET="$( openssl rand -base64 32 | tr -d '\n' | tr '+/' '-_' )"
+
+MLOG_OAUTH_DOMAINS_LIST="[]"
+[ -z "${MLOG_OAUTH_EMAIL_DOMAIN:-}" ] || MLOG_OAUTH_DOMAINS_LIST="[\"${MLOG_OAUTH_EMAIL_DOMAIN}\"]"
+printf '%s\n' ${MLOG_OAUTH_ALLOWED_EMAILS:-} > /usr/local/etc/oauth2-proxy.emails
+
+cat > /usr/local/etc/oauth2-proxy.cfg <<- EOF_OAUTH_CFG
+	provider = "google"
+	client_id = "${MLOG_OAUTH_CLIENT_ID}"
+	client_secret = "${MLOG_OAUTH_CLIENT_SECRET}"
+	cookie_secret = "${MLOG_OAUTH_COOKIE_SECRET}"
+	cookie_secure = true
+	redirect_url = "https://${MLOG_DOMAIN}/oauth2/callback"
+	http_address = "127.0.0.1:4180"
+	reverse_proxy = true
+	upstreams = ["static://202"]
+	authenticated_emails_file = "/usr/local/etc/oauth2-proxy.emails"
+	email_domains = ${MLOG_OAUTH_DOMAINS_LIST}
+EOF_OAUTH_CFG
+chown www:www /usr/local/etc/oauth2-proxy.cfg /usr/local/etc/oauth2-proxy.emails
+chmod 600 /usr/local/etc/oauth2-proxy.cfg
+chmod 640 /usr/local/etc/oauth2-proxy.emails
+
+sysrc oauth2_proxy_enable=YES
+service oauth2_proxy restart < /dev/null > /dev/null 2>&1
 
 cat > "/usr/local/etc/nginx/locations.conf" <<- EOF_NGINX_LOCATIONS
 	location /insert/ {
@@ -82,27 +89,9 @@ cat > "/usr/local/etc/nginx/locations.conf" <<- EOF_NGINX_LOCATIONS
 	}
 
 	location / {
-EOF_NGINX_LOCATIONS
-
-if [ "${MLOG_OAUTH_ENABLED}" = "true" ]; then
-	cat >> "/usr/local/etc/nginx/locations.conf" <<- 'EOF_READ_GATE_OAUTH'
 	    auth_basic off;
 	    auth_request /oauth2/auth;
 	    error_page 401 = /oauth2/sign_in;
-EOF_READ_GATE_OAUTH
-else
-	cat >> "/usr/local/etc/nginx/locations.conf" <<- EOF_READ_GATE_BASIC
-	    if (\$remote_user = "") {
-	        add_header WWW-Authenticate 'Basic realm="restricted api"' always;
-	        return 401;
-	    }
-	    if (\$remote_user !~* ${MLOG_AUTH_READ}) {
-	        return 403;
-	    }
-EOF_READ_GATE_BASIC
-fi
-
-cat >> "/usr/local/etc/nginx/locations.conf" <<- EOF_NGINX_LOCATIONS_READ
 
 	    proxy_pass http://victoria_logs_backend;
 	    proxy_http_version 1.1;
@@ -114,30 +103,25 @@ cat >> "/usr/local/etc/nginx/locations.conf" <<- EOF_NGINX_LOCATIONS_READ
 	    proxy_set_header X-Real-IP \$remote_addr;
 	    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
 	}
-EOF_NGINX_LOCATIONS_READ
-
-if [ "${MLOG_OAUTH_ENABLED}" = "true" ]; then
-	cat >> "/usr/local/etc/nginx/locations.conf" <<- 'EOF_OAUTH_LOCATIONS'
 
 	location /oauth2/ {
 	    auth_basic off;
 	    proxy_pass http://127.0.0.1:4180;
-	    proxy_set_header Host $host;
-	    proxy_set_header X-Real-IP $remote_addr;
-	    proxy_set_header X-Auth-Request-Redirect $request_uri;
+	    proxy_set_header Host \$host;
+	    proxy_set_header X-Real-IP \$remote_addr;
+	    proxy_set_header X-Auth-Request-Redirect \$request_uri;
 	}
 
 	location = /oauth2/auth {
 	    auth_basic off;
 	    internal;
 	    proxy_pass http://127.0.0.1:4180;
-	    proxy_set_header Host $host;
-	    proxy_set_header X-Original-URI $request_uri;
+	    proxy_set_header Host \$host;
+	    proxy_set_header X-Original-URI \$request_uri;
 	    proxy_pass_request_body off;
 	    proxy_set_header Content-Length "";
 	}
-EOF_OAUTH_LOCATIONS
-fi
+EOF_NGINX_LOCATIONS
 
 nginx -t
 service nginx upgrade || service nginx start

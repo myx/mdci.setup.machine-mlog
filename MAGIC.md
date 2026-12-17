@@ -19,7 +19,7 @@ This project is `setup.machine-mlog`. It provides `standard/setup.machine-mlog`,
 ## What each extracted constant became
 
 - `MLOG_LISTEN_ADDRESS` is the VictoriaLogs listener, used by the nginx upstream and by the service arguments alike.
-- `MLOG_AUTH_INSERT` and `MLOG_AUTH_READ` are the two `$remote_user` patterns: the insert gate on `/insert/`, and `^(grafana|devops.*)$` on `/`.
+- `MLOG_AUTH_INSERT` is the `$remote_user` pattern of the insert gate on `/insert/`. The browser path `/` has no pattern: it is gated by Google sign-in.
 - `MLOG_RETENTION_PERCENT`, `MLOG_RETENTION_PERCENT_SMALL` and `MLOG_SMALL_DISK_KBYTES` are the 85 and 92 retention percentages and the total-disk threshold that selects between them.
 - `MLOG_MIN_FREE_DIVISOR`, `MLOG_MIN_FREE_FLOOR_GB` and `MLOG_MIN_FREE_CAP_GB` are the free-disk triple: a percentage of the disk, bounded below and above.
 
@@ -30,8 +30,10 @@ This project is `setup.machine-mlog`. It provides `standard/setup.machine-mlog`,
 
 ## It depends on authentication it does not itself establish
 
-- Both gates read `$remote_user`. The nginx step of this project sets it through `auth_basic` and `auth_basic_user_file`; nginx populates `$remote_user` only after `auth_basic` has run.
-- A reader tracing a 403 from this service checks first that the `.htpasswd` credential reached the host. Without it the gates never match: the service fails closed and presents as dead, not as unprotected.
+- Browsers sign in with Google. nginx asks `oauth2-proxy` through `auth_request` for every request to `/`, and sends an unauthenticated browser to the Google login. Only the accounts or the domain named in the instance may sign in.
+- Log shippers cannot sign in with Google, so `/insert/` keeps Basic Auth. Its `$remote_user` gate runs before `auth_basic` challenges, so an empty user gets an explicit 401 with a `WWW-Authenticate` header, and a wrong user gets 403.
+- The client id, client secret and allowed accounts are instance project settings. A missing value or the placeholder `TBD` is reported as a warning, everything else installs, and the Google login fails until the values are set. There is no switch that lets a host run without sign-in.
+- The session cookie secret is generated on the host the first time and kept across deploys.
 
 ## Log rotation imported from ndm, 2026-09-22
 

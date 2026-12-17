@@ -22,7 +22,6 @@ Provides: \
 	image-install:context-variable:MLOG_HTTP_PORT:define:24080 \
 	\
 	image-install:context-variable:MLOG_AUTH_INSERT:define:^fluent-bit \
-	image-install:context-variable:MLOG_AUTH_READ:define:^(grafana|devops.*)$ \
 	\
 	image-install:context-variable:MLOG_MIN_FREE_DIVISOR:define:20 \
 	image-install:context-variable:MLOG_MIN_FREE_FLOOR_GB:define:2 \
