@@ -22,18 +22,18 @@ check() {
 check "requires the FreeBSD floor" 'grep -q "^[[:space:]]*standard/setup.machine-freebsd" "$projectFile"'
 check "requires the myx.common feature" 'grep -q "^[[:space:]]*standard/setup.feature-myx.common" "$projectFile"'
 check "requires no victoria-services package" '! grep -q "victoria-services" "$projectFile"'
-check "tuning fragment exists" '[ -f "$packageRoot/host/install/common-mlog.0.freebsd.txt" ]'
+check "tuning fragment exists" '[ -f "$packageRoot/host/install/common-mlog.0.prepare.txt" ]'
 check "nginx fragment exists" '[ -f "$packageRoot/host/install/common-mlog.2.nginx.txt" ]'
 check "parsers file exists" '[ -f "$packageRoot/data/fluent-bit-parsers/victoria-parsers.yaml" ]'
 check "nginx package is inserted" 'grep -q "OS_PACKAGES:insert:nginx" "$projectFile"'
 check "pkg latest repo is defined" 'grep -q "FREEBSD_PKG_LATEST:define:YES" "$projectFile"'
 
-tuningLine="$( grep -n 'common-mlog.0.freebsd.txt' "$projectFile" | head -1 | cut -d: -f1 )"
+tuningLine="$( grep -n 'common-mlog.0.prepare.txt' "$projectFile" | head -1 | cut -d: -f1 )"
 nginxLine="$( grep -n 'common-mlog.2.nginx.txt' "$projectFile" | head -1 | cut -d: -f1 )"
-setupLine="$( grep -n 'common-mlog-setup.txt' "$projectFile" | head -1 | cut -d: -f1 )"
+setupLine="$( grep -n 'common-mlog.2.setup.txt' "$projectFile" | head -1 | cut -d: -f1 )"
 check "fragments run in order: tuning, nginx, setup" '[ -n "$tuningLine" ] && [ -n "$nginxLine" ] && [ -n "$setupLine" ] && [ "$tuningLine" -lt "$nginxLine" ] && [ "$nginxLine" -lt "$setupLine" ]'
 
-setupFile="$packageRoot/host/install/common-mlog-setup.txt"
+setupFile="$packageRoot/host/install/common-mlog.2.setup.txt"
 challengeCount="$( grep -c 'WWW-Authenticate' "$setupFile" || : )"
 emptyGateCount="$( grep -c 'if (\\$remote_user = "")' "$setupFile" || : )"
 check "only the insert location challenges an empty user with 401" '[ "$challengeCount" = 1 ] && [ "$emptyGateCount" = 1 ]'
