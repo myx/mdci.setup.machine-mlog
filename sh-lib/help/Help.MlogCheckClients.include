@@ -1,0 +1,18 @@
+echo >&2
+echo "  Checks MLOG shipper clients from the rig." >&2
+echo >&2
+echo "  Syntax:" >&2
+echo "    MlogCheckClients.fn.sh [<project-selector>] [<ssh arguments>...]" >&2
+echo >&2
+echo "  Default:" >&2
+echo "    all projects whose merged provides include standard/setup.feature-mlog-logger" >&2
+echo >&2
+echo "  Requires:" >&2
+echo "    the Deploy console, with ExecuteParallel loaded" >&2
+echo >&2
+echo "  Examples:" >&2
+echo >&2
+echo "    MlogCheckClients.fn.sh" >&2
+echo "    MlogCheckClients.fn.sh --select-projects ndmc" >&2
+echo "    MlogCheckClients.fn.sh --select-merged-provides standard/setup.feature-mlog-logger" >&2
+echo >&2

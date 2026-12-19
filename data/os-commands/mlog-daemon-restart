@@ -1,0 +1,19 @@
+#!/bin/sh
+## Restart the local MLOG server services.
+set -u
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin ; export PATH
+[ -z "${LC_ALL:-}" ] || { LANG="$LC_ALL" ; export LANG ; unset LC_ALL ; } ; LC_COLLATE=C ; export LC_COLLATE
+
+[ $# -gt 0 ] || set -- "${MLOG_SERVICE_NAME:-victoria_logs}" nginx oauth2_proxy
+status=0
+
+for serviceName in "$@" ; do
+	if service "$serviceName" restart ; then
+		printf 'ok   service %s\n' "$serviceName"
+	else
+		printf 'FAIL service %s\n' "$serviceName"
+		status=1
+	fi
+done
+
+exit "$status"

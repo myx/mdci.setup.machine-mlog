@@ -1,0 +1,16 @@
+echo >&2
+echo "  Rolls MLOG server settings and targets to selected server instances by a full deploy." >&2
+echo >&2
+echo "  Syntax:" >&2
+echo "    MlogUpdateServers.fn.sh <project-selector> [<ssh arguments>...]" >&2
+echo >&2
+echo "  Change the instance projects first. The selector is required." >&2
+echo >&2
+echo "  Requires:" >&2
+echo "    the Deploy console, with DeployProjectSsh loaded" >&2
+echo >&2
+echo "  Examples:" >&2
+echo >&2
+echo "    MlogUpdateServers.fn.sh --select-projects mlog" >&2
+echo "    MlogUpdateServers.fn.sh --select-merged-provides standard/setup.machine-mlog" >&2
+echo >&2

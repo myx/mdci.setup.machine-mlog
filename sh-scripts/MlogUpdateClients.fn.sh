@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+
+if [ -z "$MMDAPP" ] ; then
+	set -e
+	export MMDAPP="$( cd "$( dirname "$0" )/../../../../.." && pwd )"
+	echo "$0: Working in: $MMDAPP" >&2
+	[ -d "$MMDAPP/.local" ] || ( echo "⛔ ERROR: expecting '.local' directory." >&2 && exit 1 )
+fi
+
+MlogUpdateClients(){
+
+	local MDSC_CMD='MlogUpdateClients'
+	[ -z "$MDSC_DETAIL" ] || echo "> $MDSC_CMD $(printf '%q ' "$@")" >&2
+
+	set -e
+
+	case "$1" in
+		''|--help|--help-syntax)
+			echo "📘 syntax: MlogUpdateClients.fn.sh <project-selector> [<ssh arguments>...]" >&2
+			echo "📘 rolls client settings by a full deploy; change the instance projects first" >&2
+			if [ "$1" = "--help" ] ; then
+				. "$( cd "$( dirname "${BASH_SOURCE[0]}" )/../sh-lib/help" && pwd )/Help.MlogUpdateClients.include"
+			fi
+			set +e ; return 1
+		;;
+	esac
+
+	type DeployProjectSsh > /dev/null 2>&1 || {
+		echo "⛔ ERROR: DeployProjectSsh is not loaded; run from the Deploy console." >&2
+		set +e ; return 1
+	}
+
+	DeployProjectSsh "$@" --prepare-full --deploy-full
+}
+
+case "$0" in
+	*/sh-scripts/MlogUpdateClients.fn.sh)
+		MlogUpdateClients "$@"
+	;;
+esac

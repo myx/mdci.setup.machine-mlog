@@ -1,0 +1,41 @@
+#!/bin/sh
+## Report the local MLOG server daemon and storage state.
+set -u
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin ; export PATH
+[ -z "${LC_ALL:-}" ] || { LANG="$LC_ALL" ; export LANG ; unset LC_ALL ; } ; LC_COLLATE=C ; export LC_COLLATE
+
+serviceName="${MLOG_SERVICE_NAME:-victoria_logs}"
+listenAddress="${MLOG_LISTEN_ADDRESS:-127.0.0.1:9428}"
+storagePath="${MLOG_STORAGE_DATA_PATH:-/srv/mlog}"
+status=0
+
+for serviceName in "$serviceName" nginx oauth2_proxy ; do
+	if service "$serviceName" status > /dev/null 2>&1 ; then
+		printf 'ok   service %s\n' "$serviceName"
+	else
+		printf 'FAIL service %s\n' "$serviceName"
+		status=1
+	fi
+done
+
+if curl -fsS --max-time 3 "http://${listenAddress}/health" > /dev/null 2>&1 ; then
+	printf 'ok   health %s\n' "http://${listenAddress}/health"
+else
+	printf 'FAIL health %s\n' "http://${listenAddress}/health"
+	status=1
+fi
+
+if [ -d "$storagePath" ] ; then
+	if storageReport="$( df -Pk "$storagePath" 2> /dev/null )" ; then
+		printf 'info storage %s\n' "$storagePath"
+		printf '%s\n' "$storageReport" | awk 'NR == 2 { printf "ok   storage free %s, %s KiB available\n", $5, $4 }'
+	else
+		printf 'FAIL storage %s\n' "$storagePath"
+		status=1
+	fi
+else
+	printf 'FAIL storage %s\n' "$storagePath"
+	status=1
+fi
+
+exit "$status"
