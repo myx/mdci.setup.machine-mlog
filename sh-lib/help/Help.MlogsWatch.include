@@ -1,0 +1,21 @@
+echo >&2
+echo "  Follows MLOG client logs live; optional history window." >&2
+echo >&2
+echo "  Syntax:" >&2
+echo "    MlogsWatch.fn.sh [<project-selector>] [--last 1h|1d] [--scope LOGSQL]" >&2
+echo >&2
+echo "  Defaults:" >&2
+echo "    last 0 (now), follow on; --last replays history before following" >&2
+echo >&2
+echo "  Equivalent:" >&2
+echo "    MlogsWatch.fn.sh --last 1h is the same as MlogsGrep.fn.sh --last 1h --follow" >&2
+echo >&2
+echo "  Requires:" >&2
+echo "    MlogsGrep and the Deploy console tools it uses" >&2
+echo >&2
+echo "  Examples:" >&2
+echo >&2
+echo "    MlogsWatch.fn.sh" >&2
+echo "    MlogsWatch.fn.sh --last 1h" >&2
+echo "    MlogsWatch.fn.sh --select-projects ndmc" >&2
+echo >&2

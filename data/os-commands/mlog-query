@@ -1,0 +1,48 @@
+#!/bin/sh
+## Query the local MLOG VictoriaLogs store.
+set -u
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin ; export PATH
+[ -z "${LC_ALL:-}" ] || { LANG="$LC_ALL" ; export LANG ; unset LC_ALL ; } ; LC_COLLATE=C ; export LC_COLLATE
+
+listenAddress="${MLOG_LISTEN_ADDRESS:-127.0.0.1:9428}"
+query='*'
+last='1h'
+follow=0
+
+while [ $# -gt 0 ] ; do
+	case "$1" in
+		--query)
+			[ $# -ge 2 ] || { printf 'ERROR: --query needs a value\n' >&2 ; exit 2 ; }
+			query="$2"
+			shift 2
+		;;
+		--last)
+			[ $# -ge 2 ] || { printf 'ERROR: --last needs a value\n' >&2 ; exit 2 ; }
+			last="$2"
+			shift 2
+		;;
+		--follow)
+			follow=1
+			shift
+		;;
+		--help|-h)
+			printf 'usage: mlog-query [--query LOGSQL] [--last WINDOW] [--follow]\n' >&2
+			exit 0
+		;;
+		*)
+			printf 'ERROR: unknown argument %s\n' "$1" >&2
+			exit 2
+		;;
+	esac
+done
+
+if [ "$follow" = 1 ] ; then
+	set -- -N -fsS "http://${listenAddress}/select/logsql/tail" --data-urlencode "query=${query}"
+	[ "$last" = 0 ] || set -- "$@" --data-urlencode "start_offset=${last}"
+	curl "$@"
+else
+	curl -fsS "http://${listenAddress}/select/logsql/query" \
+		--data-urlencode "query=${query}" \
+		--data-urlencode "start=${last}" \
+		--data-urlencode "end=now"
+fi

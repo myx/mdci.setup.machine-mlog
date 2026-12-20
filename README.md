@@ -4,9 +4,9 @@ A VictoriaLogs log server: the FreeBSD tuning pass, an nginx front, Google sign-
 
 ## What it installs
 
-- `host/install/common-mlog.0.freebsd.txt`: the FreeBSD tuning pass.
+- `host/install/common-mlog.0.prepare.txt`: the FreeBSD tuning pass.
 - `host/install/common-mlog.2.nginx.txt`: nginx, and the `.htpasswd` file for the log shippers on `/insert/`.
-- `host/install/common-mlog-setup.txt`: the `victoria-logs` and `oauth2-proxy` setup, the nginx locations, and the sign-in gates.
+- `host/install/common-mlog.2.setup.txt`: the `victoria-logs` and `oauth2-proxy` setup, the nginx locations, and the sign-in gates.
 - `data/newsyslog.conf.d/mlog.conf`: log rotation of VictoriaLogs' own log file, collected by the `**` sync of `setup.machine-freebsd`.
 - `data/fluent-bit/mlog-logs.yaml` and `mlog-metrics.yaml`: the fluent-bit inputs for the host's own logs and metrics.
 - `data/fluent-bit-parsers/victoria-parsers.yaml`: the sole definition of the `victoria-multiline` and `victoria-parser` parsers that `mlog-logs.yaml` names.
@@ -15,6 +15,23 @@ A VictoriaLogs log server: the FreeBSD tuning pass, an nginx front, Google sign-
 
 - **Browsers, path `/`:** Google sign-in. nginx asks `oauth2-proxy` through `auth_request`, and an unauthenticated browser is sent to the Google login. Only the accounts or the domain named in the instance may sign in.
 - **Log shippers, path `/insert/`:** Basic Auth with the `^fluent-bit` user name, because fluent-bit cannot sign in with Google. The `.htpasswd` credential is `MLOG_HTPASSWD`, then `NGINX_HTPASSWD`, then `HTPASSWD`, one `user:password` pair per line.
+
+## Commands
+
+Instance commands, installed in `/usr/local/sbin`:
+
+- `mlog-daemon-status` — checks VictoriaLogs, nginx and oauth2-proxy, the local VictoriaLogs health endpoint, and the storage path.
+- `mlog-daemon-restart [service…]` — restarts the server stack; with no arguments it restarts VictoriaLogs, nginx and oauth2-proxy.
+- `mlog-query [--query LOGSQL] [--last WINDOW] [--follow]` — queries the local VictoriaLogs store. The rig calls this command on the derived servers.
+
+Rig commands in `sh-scripts/`, run from the Deploy console:
+
+- `MlogsGrep.fn.sh [<project-selector>] [--last 1h|1d] [--follow] [--scope LOGSQL]` — selects MLOG clients, resolves each client's `VLOGS_HOST`, derives the server set, and asks only those servers for the host-scoped query. Default window: last hour.
+- `MlogsWatch.fn.sh [<project-selector>] [--last 1h|1d] [--scope LOGSQL]` — `MlogsGrep --follow` with default `--last 0` (now).
+- `MlogUpdate.fn.sh <project-selector>` — a full deploy of the selected client or server settings.
+
+The older `MlogCheckClients`, `MlogCheckServers`, `MlogUpdateClients` and
+`MlogUpdateServers` helpers remain available as base checks and updates.
 
 ## What an instance sets
 

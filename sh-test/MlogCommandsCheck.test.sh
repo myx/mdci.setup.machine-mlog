@@ -17,7 +17,7 @@ check() {
 	fi
 }
 
-for commandName in mlog-daemon-status mlog-daemon-restart ; do
+for commandName in mlog-daemon-status mlog-daemon-restart mlog-query ; do
 	commandFile="$packageRoot/data/os-commands/$commandName"
 	check "$commandName is shipped" "[ -x '$commandFile' ]"
 	check "$commandName parses" "sh -n '$commandFile'"
@@ -26,8 +26,10 @@ done
 check "daemon status checks the VictoriaLogs service" 'grep -q "MLOG_SERVICE_NAME" "$packageRoot/data/os-commands/mlog-daemon-status"'
 check "daemon status checks nginx and oauth" 'grep -q "nginx" "$packageRoot/data/os-commands/mlog-daemon-status" && grep -q "oauth2_proxy" "$packageRoot/data/os-commands/mlog-daemon-status"'
 check "daemon restart restarts the server stack" 'grep -q "nginx oauth2_proxy" "$packageRoot/data/os-commands/mlog-daemon-restart"'
+check "query reads the local VictoriaLogs API" 'grep -q "/select/logsql/query" "$packageRoot/data/os-commands/mlog-query"'
+check "query has a live tail mode" 'grep -q "/select/logsql/tail" "$packageRoot/data/os-commands/mlog-query" && grep -q -- "--follow" "$packageRoot/data/os-commands/mlog-query"'
 
-for rigName in MlogCheckClients MlogCheckServers MlogUpdateClients MlogUpdateServers ; do
+for rigName in MlogCheckClients MlogCheckServers MlogUpdateClients MlogUpdateServers MlogsGrep MlogsWatch MlogUpdate ; do
 	rigFile="$packageRoot/sh-scripts/$rigName.fn.sh"
 	check "$rigName rig command is shipped" "[ -x '$rigFile' ]"
 	check "$rigName rig command parses" "bash -n '$rigFile'"
@@ -45,6 +47,14 @@ check "client update uses the deploy tool" 'grep -q "DeployProjectSsh" "$package
 check "client update deploys full" 'grep -q "prepare-full --deploy-full" "$packageRoot/sh-scripts/MlogUpdateClients.fn.sh"'
 check "server update uses the deploy tool" 'grep -q "DeployProjectSsh" "$packageRoot/sh-scripts/MlogUpdateServers.fn.sh"'
 check "server update deploys full" 'grep -q "prepare-full --deploy-full" "$packageRoot/sh-scripts/MlogUpdateServers.fn.sh"'
+check "logs grep defaults to one hour" 'grep -q "last=.1h" "$packageRoot/sh-scripts/MlogsGrep.fn.sh"'
+check "logs grep reads the client VLOGS_HOST" 'grep -q "VLOGS_HOST" "$packageRoot/sh-scripts/MlogsGrep.fn.sh"'
+check "logs grep derives servers from clients" 'grep -q "setup.instance-\${vlogsHost}" "$packageRoot/sh-scripts/MlogsGrep.fn.sh"'
+check "logs grep runs the server query command" 'grep -q "/usr/local/sbin/mlog-query" "$packageRoot/sh-scripts/MlogsGrep.fn.sh"'
+check "logs grep uses the central fleet executor" 'grep -q "ExecuteParallel" "$packageRoot/sh-scripts/MlogsGrep.fn.sh"'
+check "logs watch is a grep alias with last 0" 'grep -q "MlogsGrep" "$packageRoot/sh-scripts/MlogsWatch.fn.sh" && grep -q -- "--last 0" "$packageRoot/sh-scripts/MlogsWatch.fn.sh"'
+check "logs watch defaults follow" 'grep -q -- "--follow" "$packageRoot/sh-scripts/MlogsWatch.fn.sh"'
+check "update macro deploys full" 'grep -q "prepare-full --deploy-full" "$packageRoot/sh-scripts/MlogUpdate.fn.sh"'
 
 echo "$failCount failed"
 [ "$failCount" = 0 ]
